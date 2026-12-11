@@ -138,7 +138,7 @@ static char *
 px_dev_id(pappl_device_t *device, char *buffer, size_t bufsize)
 {
   (void)device;
-  strlcpy(buffer, "MFG:Evebot;MDL:Print X;CMD:PRINTX;", bufsize);
+  snprintf(buffer, bufsize, "%s", "MFG:Evebot;MDL:Print X;CMD:PRINTX;");
   return buffer;
 }
 
@@ -282,7 +282,7 @@ px_vendor(pappl_job_t *job, pappl_pr_options_t *options, const char *name, char 
   snprintf(dname, sizeof(dname), "%s-default", name);
   if (attrs && (attr = ippFindAttribute(attrs, dname, IPP_TAG_ZERO)) != NULL && ippGetString(attr, 0, NULL))
   {
-    strlcpy(buf, ippGetString(attr, 0, NULL), bufsize);
+    snprintf(buf, bufsize, "%s", ippGetString(attr, 0, NULL));
     v = buf;
   }
   ippDelete(attrs);
@@ -492,7 +492,7 @@ px_driver_cb(pappl_system_t *system, const char *driver_name, const char *device
   data->status_cb     = px_status;
   data->format        = NULL;           // no raw format: everything goes through raster
 
-  strlcpy(data->make_and_model, "Evebot Print X", sizeof(data->make_and_model));
+  snprintf(data->make_and_model, sizeof(data->make_and_model), "%s", "Evebot Print X");
   data->ppm       = 1;
   data->ppm_color = 1;
   data->kind      = PAPPL_KIND_DOCUMENT | PAPPL_KIND_PHOTO | PAPPL_KIND_LABEL;
@@ -530,11 +530,11 @@ px_driver_cb(pappl_system_t *system, const char *driver_name, const char *device
   data->type[1]    = "labels";
   data->type[2]    = "photographic";
 
-  papplCopyString(data->media_default.size_name, "iso_a4_210x297mm", sizeof(data->media_default.size_name));
+  snprintf(data->media_default.size_name, sizeof(data->media_default.size_name), "%s", "iso_a4_210x297mm"));
   data->media_default.size_width  = 21000;
   data->media_default.size_length = 29700;
-  papplCopyString(data->media_default.source, "main", sizeof(data->media_default.source));
-  papplCopyString(data->media_default.type, "stationery", sizeof(data->media_default.type));
+  snprintf(data->media_default.source, sizeof(data->media_default.source), "%s", "main"));
+  snprintf(data->media_default.type, sizeof(data->media_default.type), "%s", "stationery"));
   data->media_ready[0] = data->media_default;
 
   data->identify_supported = PAPPL_IDENTIFY_ACTIONS_DISPLAY;
