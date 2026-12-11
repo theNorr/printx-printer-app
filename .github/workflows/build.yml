@@ -17,3 +17,13 @@ jobs:
         with:
           name: printx-printer-app-linux-amd64
           path: printx-printer-app
+
+  debian-bookworm:   # same base as the Home Assistant add-on
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PAPPL
+        run: apt-get update && apt-get install -y libpappl-dev pkg-config build-essential
+      - name: Build and test
+        run: pkg-config --modversion pappl && make && make test
