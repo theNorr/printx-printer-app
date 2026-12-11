@@ -26,11 +26,18 @@ driverless IPP from CUPS 3 on, so nothing here has to be merged into CUPS.
   (`PRINTX_PASS_TIMEOUT`).
 * Cancelling a job ends it cleanly on the printer.
 
-Printer settings (web interface or `-o name=value`):
+## Web interface
+
+`http://<host>:8631/` shows the printer status, the job being printed with its sweep
+progress (and a cancel button), recent jobs, and the printer settings. Settings can be
+changed from the computer running the app and through Home Assistant ingress; other devices
+get a read-only view (`PRINTX_UI_ADMIN=any` allows everybody). No password needed.
+
+Printer settings:
 
 | Option | Values | |
 |---|---|---|
-| `printx-cartridge` | `black` (default), `color` | which cartridge is installed - the printer can't report it |
+| `printx-cartridge` | `black` (default), `color` | which cartridge is installed - the printer can't report it. Devices only offer colour printing when a tri-color cartridge is set |
 | `printx-margins` | `trim` (default), `keep` | crop white page margins |
 | `printx-size` | `actual` (default), `fit` | keep real size, or always use the full 180 mm |
 
@@ -54,19 +61,19 @@ after [printx-firmware](https://github.com/theNorr/printx-firmware).
 ```
 ./printx-printer-app server -o server-port=8631 &
 ./printx-printer-app add -d "Print X" -v printx://192.168.1.55 -m printx
-./printx-printer-app modify -d "Print X" -o printx-cartridge=color      # if you use colour
 ```
 
-Or open `http://<host>:8631/` and use *Add Printer*: it scans the local network (and the
-printer's own AP) for Print X printers. `PRINTX_HOSTS=192.168.1.55` makes it check that
-address first.
+Then pick the cartridge on `http://<host>:8631/`. `./printx-printer-app devices` scans the
+local network (and the printer's own AP) for Print X printers; `PRINTX_HOSTS=192.168.1.55`
+makes it check that address first.
 
 The printer is then announced on the network and appears in the print dialogs of your
 devices. Without DNS-SD (no Avahi), add it by URL: `ipp://<host>:8631/ipp/print/Print_X`.
 
 Notes:
 
-* The web interface allows remote administration. Set a password under *Security*.
+* PAPPL's generic admin pages are off. `PRINTX_PAPPL_WEB=1` turns them on for debugging
+  (they replace the page above).
 * State is saved in `~/.printx-printer-app.state` (`PRINTX_STATE_DIR` to change).
 * `./printx-printer-app submit -d "Print X" picture.jpg` prints from the command line.
 

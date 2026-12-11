@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print X</title>
+<style>
+:root{
+  --bg:#f4f5f7;--card:#fff;--text:#1c1f24;--muted:#6b7280;--line:#e5e7eb;
+  --accent:#0b7fab;--accent-soft:#e3f2f8;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;
+  --radius:14px;--shadow:0 1px 2px rgba(0,0,0,.05),0 2px 8px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#111316;--card:#1b1e23;--text:#e8eaed;--muted:#9aa0a6;--line:#2c3036;
+        --accent:#4fb3d9;--accent-soft:#16303b;--shadow:none}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+header h1{font-size:22px;margin:0;font-weight:650;letter-spacing:-.01em}
+.logo{width:36px;height:36px;border-radius:10px;background:var(--accent);display:grid;place-items:center}
+.logo svg{width:22px;height:22px;fill:#fff}
+.pill{margin-left:auto;display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:99px;
+  background:var(--card);box-shadow:var(--shadow);font-size:13px;font-weight:550;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.pill.ok .dot{background:var(--ok)}.pill.busy .dot{background:var(--accent)}.pill.bad .dot{background:var(--bad)}
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 12px;font-weight:600}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0;padding-top:0}
+.row .label b{display:block;font-weight:550}
+.row .label span{color:var(--muted);font-size:13px}
+.seg{display:inline-flex;background:var(--bg);border-radius:10px;padding:3px;flex-shrink:0}
+.seg button{border:0;background:transparent;color:var(--muted);padding:7px 14px;border-radius:8px;
+  font:inherit;font-size:14px;font-weight:550;cursor:pointer}
+.seg button.on{background:var(--card);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg button:disabled{cursor:default}
+.job-now{display:none}
+.job-now.show{display:block}
+.big{font-size:18px;font-weight:600;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 14px}
+.bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .4s}
+.passes{display:flex;justify-content:space-between;margin-top:8px;color:var(--muted);font-size:13px}
+.btn{border:0;border-radius:10px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;
+  background:var(--accent-soft);color:var(--accent)}
+.btn.danger{background:transparent;color:var(--bad);padding:6px 10px}
+.jobs{list-style:none;margin:0;padding:0}
+.jobs li{display:flex;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.jobs li:first-child{border-top:0;padding-top:0}
+.jobs .n{flex:1;min-width:0}
+.jobs .n b{display:block;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jobs .n span{color:var(--muted);font-size:13px}
+.tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--bg);color:var(--muted)}
+.tag.completed{color:var(--ok)}.tag.printing{color:var(--accent)}.tag.aborted{color:var(--bad)}
+.empty{color:var(--muted);margin:0}
+code{background:var(--bg);padding:2px 6px;border-radius:6px;font-size:13px;word-break:break-all}
+.note{color:var(--muted);font-size:13px;margin:12px 0 0}
+.ro .seg button{cursor:not-allowed}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24"><path d="M6 3h12v5H6zM4 9h16a2 2 0 0 1 2 2v6h-4v4H6v-4H2v-6a2 2 0 0 1 2-2zm4 7v3h8v-3zm10-4a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg></div>
+    <h1>Print X</h1>
+    <span class="pill" id="pill"><span class="dot"></span><span id="pilltext">Connecting...</span></span>
+  </header>
+
+  <section class="card job-now" id="now">
+    <h2>Printing now</h2>
+    <p class="big" id="nowname"></p>
+    <p class="sub" id="nowhint">Hold the Print X on the paper and sweep once per strip.</p>
+    <div class="bar"><i id="nowbar"></i></div>
+    <div class="passes"><span id="nowpass"></span><button class="btn danger" id="cancel">Cancel</button></div>
+  </section>
+
+  <section class="card" id="settings">
+    <h2>Printer</h2>
+    <div class="row">
+      <div class="label"><b>Cartridge</b><span>The printer can't tell which one is installed</span></div>
+      <div class="seg" data-key="cartridge">
+        <button data-v="black">Black</button><button data-v="color">Tri-color</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="label"><b>Page margins</b><span>Trimming saves sweeps on empty paper</span></div>
+      <div class="seg" data-key="margins">
+        <button data-v="trim">Trim</button><button data-v="keep">Keep</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="label"><b>Size</b><span>Actual size if it fits 180 mm, or always full width</span></div>
+      <div class="seg" data-key="size">
+        <button data-v="actual">Actual</button><button data-v="fit">Full width</button>
+      </div>
+    </div>
+    <p class="note" id="ronote" hidden>Read-only here. Change settings from Home Assistant or on the computer running the printer app.</p>
+  </section>
+
+  <section class="card">
+    <h2>Recent jobs</h2>
+    <ul class="jobs" id="jobs"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Add to your devices</h2>
+    <p class="empty" style="margin-bottom:10px">Phones and computers on this network find <b id="qname">Print X</b> automatically.
+      If not, add it as an IPP printer with:</p>
+    <code id="uri"></code>
+    <p class="note">Device: <span id="dev"></span> &middot; <span id="devname"></span></p>
+  </section>
+
+  <footer><a href="https://github.com/theNorr/printx-liberated" target="_blank" rel="noopener">printx-liberated</a>
+    &middot; <span id="ver"></span> &middot; not affiliated with Evebot</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let state = null, busy = false;
+
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function ago(t){const s=Math.max(0,Date.now()/1000-t);if(s<60)return'just now';if(s<3600)return Math.floor(s/60)+' min ago';
+  if(s<86400)return Math.floor(s/3600)+' h ago';return new Date(t*1000).toLocaleDateString()}
+
+async function load(){
+  try{
+    const r = await fetch('api/state',{cache:'no-store'});
+    state = await r.json(); render();
+  }catch(e){ $('pill').className='pill bad'; $('pilltext').textContent='No connection'; }
+}
+
+function render(){
+  const s = state, p = $('pill');
+  if(!s.printer){ p.className='pill bad'; $('pilltext').textContent='No printer configured'; return; }
+  const j = s.active;
+  if(j){ p.className='pill busy'; $('pilltext').textContent = j.total ? 'Sweep '+j.pass+' of '+j.total : 'Preparing'; }
+  else if(s.reachable===false){ p.className='pill bad'; $('pilltext').textContent='Printer offline'; }
+  else { p.className='pill ok'; $('pilltext').textContent='Ready'; }
+
+  $('now').classList.toggle('show', !!j);
+  if(j){
+    $('nowname').textContent = j.name;
+    $('nowbar').style.width = (j.total ? Math.round(100*(j.pass-1)/j.total) : 0)+'%';
+    $('nowpass').textContent = j.total ? 'Next: pass '+j.pass+' of '+j.total : 'Rendering pages...';
+    $('cancel').hidden = !s.admin; $('cancel').dataset.id = j.id;
+  }
+
+  document.querySelectorAll('.seg').forEach(seg=>{
+    const v = s.settings[seg.dataset.key];
+    seg.querySelectorAll('button').forEach(b=>{b.classList.toggle('on', b.dataset.v===v); b.disabled=!s.admin;});
+  });
+  $('settings').classList.toggle('ro', !s.admin); $('ronote').hidden = s.admin;
+
+  $('jobs').innerHTML = s.jobs.length ? s.jobs.map(x=>`<li><div class="n"><b>${esc(x.name)}</b>
+    <span>${esc(x.user)} &middot; ${ago(x.time)}</span></div><span class="tag ${x.state}">${x.state}</span></li>`).join('')
+    : '<li><p class="empty">Nothing printed yet.</p></li>';
+
+  $('qname').textContent = s.printer; $('uri').textContent = s.uri;
+  $('dev').textContent = s.device; $('devname').textContent = s.reachable===false ? 'not reachable' : (s.devname||'');
+  $('ver').textContent = 'v'+s.version;
+}
+
+async function post(path, body){
+  if(busy) return; busy = true;
+  try{
+    const r = await fetch(path,{method:'POST',headers:{'Content-Type':'application/x-printx'},body});
+    if(!r.ok) alert('Not allowed or failed ('+r.status+')');
+  }finally{ busy=false; load(); }
+}
+
+document.querySelectorAll('.seg').forEach(seg=>seg.addEventListener('click',e=>{
+  const b = e.target.closest('button'); if(!b || b.disabled || b.classList.contains('on')) return;
+  seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
+  post('api/settings', seg.dataset.key+'='+b.dataset.v);
+}));
+$('cancel').addEventListener('click',()=>{ if(confirm('Cancel this print?')) post('api/cancel','job='+$('cancel').dataset.id); });
+
+load(); setInterval(load, 2000);
+</script>
+</body>
+</html>

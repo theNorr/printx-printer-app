@@ -2,3 +2,4 @@ printx-printer-app
 *.o
 tests/test-encode
 *.state
+webui-html.h

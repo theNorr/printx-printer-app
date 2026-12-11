@@ -10,6 +10,7 @@
 //
 
 #include "printx.h"
+#include "webui.h"
 #include <pappl/pappl.h>
 #include <math.h>
 #include <stdlib.h>
@@ -378,7 +379,12 @@ px_job_log(void *ctx, const char *msg)
   px_job_t *pj = ctx;
 
   if (!strncmp(msg, "PASS ", 5))
+  {
+    int pass = 0, total = 0;
+    sscanf(msg + 5, "%d/%d", &pass, &total);
+    px_ui_progress(papplJobGetID(pj->job), pass, total);
     papplJobSetMessage(pj->job, "Sweep the printer over the paper: pass %s", msg + 5);
+  }
   else
     papplLogJob(pj->job, PAPPL_LOGLEVEL_INFO, "%s", msg);
 }
@@ -445,7 +451,9 @@ px_rendjob(pappl_job_t *job, pappl_pr_options_t *options, pappl_device_t *device
   if (pt && atof(pt) > 0)
     pass_timeout = atof(pt);
 
+  px_ui_progress(papplJobGetID(job), 1, sw->count);
   ok = px_print(d->fd, sw, pass_timeout, px_job_cancelled, px_job_log, pj);
+  px_ui_progress(0, 0, 0);
   if (!ok && papplJobIsCanceled(job))
     ok = true;                         // cancelled cleanly, not an error
   px_swaths_free(sw);
@@ -474,6 +482,118 @@ px_status(pappl_printer_t *printer)
 }
 
 
+
+// Colour capabilities follow the installed cartridge, so phones and PCs only offer colour
+// when a tri-color cartridge is in.
+static void
+px_set_color_caps(pappl_pr_driver_data_t *data, bool color)
+{
+  data->color_supported = color ? PAPPL_COLOR_MODE_AUTO | PAPPL_COLOR_MODE_COLOR | PAPPL_COLOR_MODE_MONOCHROME
+                                : PAPPL_COLOR_MODE_AUTO | PAPPL_COLOR_MODE_MONOCHROME;
+  data->color_default   = color ? PAPPL_COLOR_MODE_AUTO : PAPPL_COLOR_MODE_MONOCHROME;
+  data->raster_types    = color ? PAPPL_PWG_RASTER_TYPE_SGRAY_8 | PAPPL_PWG_RASTER_TYPE_SRGB_8
+                                : PAPPL_PWG_RASTER_TYPE_SGRAY_8;
+  data->ppm_color       = color ? 1 : 0;
+}
+
+
+// Driver attributes: our vendor options plus IPP Everywhere attributes that older PAPPL
+// versions don't provide.
+static void
+px_build_attrs(ipp_t **attrs, const char *cartridge, const char *margins, const char *size)
+{
+  static const char *overrides[] = { "document-number", "pages" };
+  static const char *intents[] = { "auto", "perceptual" };
+  static const char supply[] = "index=1;class=supplyThatIsConsumed;type=inkCartridge;unit=percent;"
+                               "maxcapacity=100;level=-2;colorantname=unknown;";
+
+  if (!*attrs)
+    *attrs = ippNew();
+  ippAddBoolean(*attrs, IPP_TAG_PRINTER, "preferred-attributes-supported", 0);
+  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "overrides-supported", 2, NULL, overrides);
+  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "print-rendering-intent-supported", 2, NULL, intents);
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "print-rendering-intent-default", NULL, "auto");
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "pwg-raster-document-sheet-back", NULL, "normal");
+  ippAddOctetString(*attrs, IPP_TAG_PRINTER, "printer-supply", supply, (int)strlen(supply));
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_TEXT, "printer-supply-description", NULL,
+               "HP 302 / 803 / 63 ink cartridge");
+
+  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-cartridge-supported", 2, NULL, cartridge_values);
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-cartridge-default", NULL, cartridge);
+  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-margins-supported", 2, NULL, margins_values);
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-margins-default", NULL, margins);
+  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-size-supported", 2, NULL, size_values);
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-size-default", NULL, size);
+}
+
+
+static const char *
+px_attr_default(ipp_t *attrs, const char *name, const char *def)
+{
+  char dname[128];
+  ipp_attribute_t *a;
+
+  snprintf(dname, sizeof(dname), "printx-%s-default", name);
+  if (attrs && (a = ippFindAttribute(attrs, dname, IPP_TAG_ZERO)) != NULL && ippGetString(a, 0, NULL))
+    return ippGetString(a, 0, NULL);
+  return def;
+}
+
+
+// Change one printer setting (cartridge, margins or size) and save it.
+bool
+px_set_printer_option(pappl_printer_t *printer, const char *key, const char *value)
+{
+  pappl_pr_driver_data_t data;
+  ipp_t *old = papplPrinterGetDriverAttributes(printer);
+  char cart[32], marg[32], size[32];
+
+  snprintf(cart, sizeof(cart), "%s", px_attr_default(old, "cartridge", "black"));
+  snprintf(marg, sizeof(marg), "%s", px_attr_default(old, "margins", "trim"));
+  snprintf(size, sizeof(size), "%s", px_attr_default(old, "size", "actual"));
+  ippDelete(old);
+
+  if (!strcmp(key, "cartridge"))
+    snprintf(cart, sizeof(cart), "%s", value);
+  else if (!strcmp(key, "margins"))
+    snprintf(marg, sizeof(marg), "%s", value);
+  else if (!strcmp(key, "size"))
+    snprintf(size, sizeof(size), "%s", value);
+  else
+    return false;
+
+  papplPrinterGetDriverData(printer, &data);
+  px_set_color_caps(&data, !strcmp(cart, "color"));
+
+  ipp_t *attrs = NULL;
+  px_build_attrs(&attrs, cart, marg, size);
+  bool ok = papplPrinterSetDriverData(printer, &data, attrs);
+  ippDelete(attrs);
+
+  cups_option_t *vendor = NULL;
+  int nv = 0;
+  nv = cupsAddOption("printx-cartridge", cart, nv, &vendor);
+  nv = cupsAddOption("printx-margins", marg, nv, &vendor);
+  nv = cupsAddOption("printx-size", size, nv, &vendor);
+  ok = papplPrinterSetDriverDefaults(printer, &data, nv, vendor) && ok;
+  cupsFreeOptions(nv, vendor);
+  return ok;
+}
+
+
+static void
+px_sync_printer(pappl_printer_t *printer, void *data)
+{
+  (void)data;
+  ipp_t *attrs = papplPrinterGetDriverAttributes(printer);
+  char cart[32];
+
+  snprintf(cart, sizeof(cart), "%s", px_attr_default(attrs, "cartridge", "black"));
+  ippDelete(attrs);
+  px_set_printer_option(printer, "cartridge", cart);
+}
+
+
 static bool
 px_driver_cb(pappl_system_t *system, const char *driver_name, const char *device_uri,
              const char *device_id, pappl_pr_driver_data_t *data, ipp_t **attrs, void *cbdata)
@@ -497,9 +617,6 @@ px_driver_cb(pappl_system_t *system, const char *driver_name, const char *device
   data->ppm_color = 1;
   data->kind      = PAPPL_KIND_DOCUMENT | PAPPL_KIND_PHOTO | PAPPL_KIND_LABEL;
 
-  data->color_supported = PAPPL_COLOR_MODE_AUTO | PAPPL_COLOR_MODE_COLOR | PAPPL_COLOR_MODE_MONOCHROME;
-  data->color_default   = PAPPL_COLOR_MODE_AUTO;
-  data->raster_types    = PAPPL_PWG_RASTER_TYPE_SGRAY_8 | PAPPL_PWG_RASTER_TYPE_SRGB_8;
   data->content_default = PAPPL_CONTENT_AUTO;
   data->quality_default = IPP_QUALITY_NORMAL;
   data->scaling_default = PAPPL_SCALING_AUTO;
@@ -548,26 +665,8 @@ px_driver_cb(pappl_system_t *system, const char *driver_name, const char *device
 
   if (!*attrs)
     *attrs = ippNew();
-  // IPP Everywhere attributes older PAPPL versions don't provide
-  static const char *overrides[] = { "document-number", "pages" };
-  static const char *intents[] = { "auto", "perceptual" };
-  ippAddBoolean(*attrs, IPP_TAG_PRINTER, "preferred-attributes-supported", 0);
-  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "overrides-supported", 2, NULL, overrides);
-  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "print-rendering-intent-supported", 2, NULL, intents);
-  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "print-rendering-intent-default", NULL, "auto");
-  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "pwg-raster-document-sheet-back", NULL, "normal");
-  static const char supply[] = "index=1;class=supplyThatIsConsumed;type=inkCartridge;unit=percent;"
-                               "maxcapacity=100;level=-2;colorantname=unknown;";
-  ippAddOctetString(*attrs, IPP_TAG_PRINTER, "printer-supply", supply, (int)strlen(supply));
-  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_TEXT, "printer-supply-description", NULL,
-               "HP 302 / 803 / 63 ink cartridge");
-
-  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-cartridge-supported", 2, NULL, cartridge_values);
-  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-cartridge-default", NULL, "black");
-  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-margins-supported", 2, NULL, margins_values);
-  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-margins-default", NULL, "trim");
-  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-size-supported", 2, NULL, size_values);
-  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-size-default", NULL, "actual");
+  px_set_color_caps(data, false);
+  px_build_attrs(attrs, "black", "trim", "actual");
   return true;
 }
 
@@ -587,9 +686,10 @@ px_autoadd(const char *device_info, const char *device_uri, const char *device_i
 static pappl_system_t *
 px_system_cb(int num_options, cups_option_t *options, void *data)
 {
-  pappl_soptions_t soptions = PAPPL_SOPTIONS_MULTI_QUEUE | PAPPL_SOPTIONS_WEB_INTERFACE |
-                              PAPPL_SOPTIONS_WEB_LOG | PAPPL_SOPTIONS_WEB_SECURITY |
-                              PAPPL_SOPTIONS_WEB_REMOTE;
+  pappl_soptions_t soptions = PAPPL_SOPTIONS_MULTI_QUEUE;
+  if (getenv("PRINTX_PAPPL_WEB"))      // PAPPL's own admin pages, for debugging
+    soptions |= PAPPL_SOPTIONS_WEB_INTERFACE | PAPPL_SOPTIONS_WEB_LOG | PAPPL_SOPTIONS_WEB_SECURITY |
+                PAPPL_SOPTIONS_WEB_REMOTE;
   const char *val;
   int port = 8631;
   pappl_loglevel_t loglevel = PAPPL_LOGLEVEL_INFO;
@@ -634,6 +734,9 @@ px_system_cb(int num_options, cups_option_t *options, void *data)
   }
   papplSystemSetSaveCallback(system, (pappl_save_cb_t)papplSystemSaveState, (void *)state);
   papplSystemLoadState(system, state);
+  papplSystemIteratePrinters(system, px_sync_printer, NULL);
+  if (!getenv("PRINTX_PAPPL_WEB"))
+    px_ui_register(system, VERSION);
   return system;
 }
 
