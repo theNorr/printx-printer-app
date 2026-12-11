@@ -62,7 +62,7 @@ printer's own AP) for Print X printers. `PRINTX_HOSTS=192.168.1.55` makes it che
 address first.
 
 The printer is then announced on the network and appears in the print dialogs of your
-devices. Without DNS-SD (no Avahi), add it by URL: `ipp://<host>:8631/ipp/print/Print%20X`.
+devices. Without DNS-SD (no Avahi), add it by URL: `ipp://<host>:8631/ipp/print/Print_X`.
 
 Notes:
 
