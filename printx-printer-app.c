@@ -530,11 +530,11 @@ px_driver_cb(pappl_system_t *system, const char *driver_name, const char *device
   data->type[1]    = "labels";
   data->type[2]    = "photographic";
 
-  snprintf(data->media_default.size_name, sizeof(data->media_default.size_name), "%s", "iso_a4_210x297mm"));
+  snprintf(data->media_default.size_name, sizeof(data->media_default.size_name), "%s", "iso_a4_210x297mm");
   data->media_default.size_width  = 21000;
   data->media_default.size_length = 29700;
-  snprintf(data->media_default.source, sizeof(data->media_default.source), "%s", "main"));
-  snprintf(data->media_default.type, sizeof(data->media_default.type), "%s", "stationery"));
+  snprintf(data->media_default.source, sizeof(data->media_default.source), "%s", "main");
+  snprintf(data->media_default.type, sizeof(data->media_default.type), "%s", "stationery");
   data->media_ready[0] = data->media_default;
 
   data->identify_supported = PAPPL_IDENTIFY_ACTIONS_DISPLAY;
