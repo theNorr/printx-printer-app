@@ -1,0 +1,4 @@
+printx-printer-app
+*.o
+tests/test-encode
+*.state
