@@ -27,7 +27,7 @@
 #  include <sys/socket.h>
 #endif
 
-#define VERSION        "0.1.0"
+#define VERSION        "0.2.0"
 #define PX_PORT        8266
 #define PX_DPI         300
 
@@ -693,7 +693,7 @@ px_system_cb(int num_options, cups_option_t *options, void *data)
   const char *val;
   int port = 8631;
   pappl_loglevel_t loglevel = PAPPL_LOGLEVEL_INFO;
-  static pappl_version_t versions[1] = { { "Print X Printer App", "", VERSION, { 0, 1, 0, 0 } } };
+  static pappl_version_t versions[1] = { { "Print X Printer App", "", VERSION, { 0, 2, 0, 0 } } };
   (void)data;
 
   if ((val = cupsGetOption("server-port", num_options, options)) != NULL && atoi(val) > 0)
