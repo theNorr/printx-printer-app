@@ -112,7 +112,7 @@ footer a{color:inherit}
     <p class="empty" style="margin-bottom:10px">Phones and computers on this network find <b id="qname">Print X</b> automatically.
       If not, add it as an IPP printer with:</p>
     <code id="uri"></code>
-    <p class="note">Device: <span id="dev"></span> &middot; <span id="devname"></span></p>
+    <p class="note">Print X: <span id="dev"></span> &middot; <span id="devname"></span></p>
   </section>
 
   <footer><a href="https://github.com/theNorr/printx-liberated" target="_blank" rel="noopener">printx-liberated</a>
@@ -160,7 +160,7 @@ function render(){
     : '<li><p class="empty">Nothing printed yet.</p></li>';
 
   $('qname').textContent = s.printer; $('uri').textContent = s.uri;
-  $('dev').textContent = s.device; $('devname').textContent = s.reachable===false ? 'not reachable' : (s.devname||'');
+  $('dev').textContent = s.device.replace(/^printx:\/\//,''); $('devname').textContent = s.reachable===false ? 'not reachable' : s.reachable ? 'online' : '';
   $('ver').textContent = 'v'+s.version;
 }
 

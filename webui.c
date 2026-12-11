@@ -22,6 +22,11 @@
 #include <string.h>
 #include <time.h>
 #ifndef _WIN32
+#  include <errno.h>
+#  include <fcntl.h>
+#  include <netdb.h>
+#  include <poll.h>
+#  include <sys/socket.h>
 #  include <unistd.h>
 #endif
 
@@ -170,6 +175,49 @@ ui_device_host(const char *uri, char *host, size_t hostsize, int *port)
     *port = 8266;
 }
 
+// Is the printer's host up? Connecting to the print port (8266) makes the Print X beep,
+// so knock on a closed port instead: "connection refused" also means the host is there.
+static bool
+ui_host_up(const char *host)
+{
+#ifdef _WIN32
+  (void)host;
+  return true;
+#else
+  struct addrinfo hints, *res = NULL;
+  bool up = false;
+
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family   = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  if (getaddrinfo(host, "9", &hints, &res) || !res)
+    return false;
+
+  int fd = socket(res->ai_family, res->ai_socktype, 0);
+  if (fd >= 0)
+  {
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    if (connect(fd, res->ai_addr, res->ai_addrlen) == 0)
+      up = true;
+    else if (errno == ECONNREFUSED)
+      up = true;
+    else if (errno == EINPROGRESS)
+    {
+      struct pollfd p = { fd, POLLOUT, 0 };
+      int err = 0;
+      socklen_t len = sizeof(err);
+
+      if (poll(&p, 1, 1500) == 1 && !getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len))
+        up = (err == 0 || err == ECONNREFUSED);
+    }
+    close(fd);
+  }
+  freeaddrinfo(res);
+  return up;
+#endif
+}
+
+
 static void
 ui_probe(pappl_printer_t *printer)
 {
@@ -178,7 +226,7 @@ ui_probe(pappl_printer_t *printer)
   int port;
 
   pthread_mutex_lock(&ui_lock);
-  bool due = !ui_job_id && now - ui_probe_time >= 15;
+  bool due = !ui_job_id && now - ui_probe_time >= 30;
   if (due)
     ui_probe_time = now;
   pthread_mutex_unlock(&ui_lock);
@@ -186,20 +234,9 @@ ui_probe(pappl_printer_t *printer)
     return;
 
   ui_device_host(papplPrinterGetDeviceURI(printer), host, sizeof(host), &port);
-  char name[64] = "";
-  int fd = px_connect(host, port, 1.0);
-  bool ok = fd >= 0 && px_hello(fd, name, sizeof(name), 1.5);
-  if (fd >= 0)
-#ifdef _WIN32
-    closesocket(fd);
-#else
-    close(fd);
-#endif
-
+  bool ok = ui_host_up(host);
   pthread_mutex_lock(&ui_lock);
   ui_reachable = ok ? 1 : 0;
-  if (ok)
-    snprintf(ui_devname, sizeof(ui_devname), "%s", name);
   pthread_mutex_unlock(&ui_lock);
 }
 
