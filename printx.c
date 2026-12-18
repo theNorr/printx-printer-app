@@ -767,7 +767,9 @@ px_print(int fd, px_swaths_t *sw, double pass_timeout, px_cancel_cb_t cancel_cb,
 
   if (sw->count < 1)
     return true;
-  if (sw->count == 1)                   // a job must end with an A3 swath
+  bool padded = sw->count == 1;
+  int total = sw->count;
+  if (padded)                           // a job must end with an A3 swath
   {
     sw->data[1] = malloc(sw->size);
     if (sw->color) px_blank_color(sw->data[1]); else px_blank_mono(sw->data[1]);
@@ -812,9 +814,12 @@ px_print(int fd, px_swaths_t *sw, double pass_timeout, px_cancel_cb_t cancel_cb,
       free(blank);
       return false;
     }
-    px_logf(log_cb, ctx, "PASS %d/%d", n + 1, sw->count);   // waiting for the user to sweep
+    // the empty end-of-job swath needs no sweep and the printer doesn't confirm it
+    bool is_pad = (padded && n == last) || cancelled;
+    if (!is_pad)
+      px_logf(log_cb, ctx, "PASS %d/%d", n + 1, total);   // waiting for the user to sweep
     c.last_hb = px_now();
-    if (!px_wait(&c, 0x18, pass_timeout, true, NULL, NULL) && flag != 0xa3)
+    if (!px_wait(&c, 0x18, is_pad ? 3.0 : pass_timeout, true, NULL, NULL) && flag != 0xa3)
     {
       px_logf(log_cb, ctx, "no print pass for swath %d within %.0f s", n + 1, pass_timeout);
       free(blank);

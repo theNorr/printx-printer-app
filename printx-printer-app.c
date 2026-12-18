@@ -27,7 +27,7 @@
 #  include <sys/socket.h>
 #endif
 
-#define VERSION        "0.2.1"
+#define VERSION        "0.2.2"
 #define PX_PORT        8266
 #define PX_DPI         300
 
@@ -451,7 +451,7 @@ px_rendjob(pappl_job_t *job, pappl_pr_options_t *options, pappl_device_t *device
   if (pt && atof(pt) > 0)
     pass_timeout = atof(pt);
 
-  px_ui_progress(papplJobGetID(job), 1, sw->count);
+  px_ui_progress(papplJobGetID(job), 1, sw->count);  // total corrected by the first PASS message
   ok = px_print(d->fd, sw, pass_timeout, px_job_cancelled, px_job_log, pj);
   px_ui_progress(0, 0, 0);
   if (!ok && papplJobIsCanceled(job))
@@ -693,7 +693,7 @@ px_system_cb(int num_options, cups_option_t *options, void *data)
   const char *val;
   int port = 8631;
   pappl_loglevel_t loglevel = PAPPL_LOGLEVEL_INFO;
-  static pappl_version_t versions[1] = { { "Print X Printer App", "", VERSION, { 0, 2, 1, 0 } } };
+  static pappl_version_t versions[1] = { { "Print X Printer App", "", VERSION, { 0, 2, 2, 0 } } };
   (void)data;
 
   if ((val = cupsGetOption("server-port", num_options, options)) != NULL && atoi(val) > 0)
