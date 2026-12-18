@@ -29,6 +29,7 @@ header h1{font-size:22px;margin:0;font-weight:650;letter-spacing:-.01em}
 .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
 .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 12px;font-weight:600}
 .row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}
+.row[hidden]{display:none}
 .row:first-of-type{border-top:0;padding-top:0}
 .row .label b{display:block;font-weight:550}
 .row .label span{color:var(--muted);font-size:13px}
@@ -81,6 +82,18 @@ footer a{color:inherit}
 
   <section class="card" id="settings">
     <h2>Printer</h2>
+    <div class="row">
+      <div class="label"><b>How you print</b><span>By hand, or in the A4 kit that moves the printer itself</span></div>
+      <div class="seg" data-key="mode">
+        <button data-v="handheld">By hand</button><button data-v="a4kit">A4 kit</button>
+      </div>
+    </div>
+    <div class="row" id="densityrow">
+      <div class="label"><b>Print density</b><span>High prints every line twice: darker and more even</span></div>
+      <div class="seg" data-key="density">
+        <button data-v="low">Low</button><button data-v="high">High</button>
+      </div>
+    </div>
     <div class="row">
       <div class="label"><b>Cartridge</b><span>The printer can't tell which one is installed</span></div>
       <div class="seg" data-key="cartridge">
@@ -137,7 +150,8 @@ function render(){
   const s = state, p = $('pill');
   if(!s.printer){ p.className='pill bad'; $('pilltext').textContent='No printer configured'; return; }
   const j = s.active;
-  if(j){ p.className='pill busy'; $('pilltext').textContent = j.total ? 'Sweep '+j.pass+' of '+j.total : 'Preparing'; }
+  const kit = s.settings && s.settings.mode === 'a4kit';
+  if(j){ p.className='pill busy'; $('pilltext').textContent = j.total ? (kit ? 'Strip ' : 'Sweep ')+j.pass+' of '+j.total : 'Preparing'; }
   else if(s.reachable===false){ p.className='pill bad'; $('pilltext').textContent='Printer offline'; }
   else { p.className='pill ok'; $('pilltext').textContent='Ready'; }
 
@@ -145,7 +159,9 @@ function render(){
   if(j){
     $('nowname').textContent = j.name;
     $('nowbar').style.width = (j.total ? Math.round(100*(j.pass-1)/j.total) : 0)+'%';
-    $('nowpass').textContent = j.total ? 'Next: pass '+j.pass+' of '+j.total : 'Rendering pages...';
+    $('nowpass').textContent = j.total ? (kit ? 'Strip ' : 'Next: pass ')+j.pass+' of '+j.total : 'Rendering pages...';
+    $('nowhint').textContent = kit ? 'The A4 kit moves the printer and feeds the paper by itself.'
+                                   : 'Hold the Print X on the paper and sweep once per strip.';
     $('cancel').hidden = !s.admin; $('cancel').dataset.id = j.id;
   }
 
@@ -154,6 +170,7 @@ function render(){
     seg.querySelectorAll('button').forEach(b=>{b.classList.toggle('on', b.dataset.v===v); b.disabled=!s.admin;});
   });
   $('settings').classList.toggle('ro', !s.admin); $('ronote').hidden = s.admin;
+  $('densityrow').hidden = s.settings.mode !== 'a4kit';
 
   $('jobs').innerHTML = s.jobs.length ? s.jobs.map(x=>`<li><div class="n"><b>${esc(x.name)}</b>
     <span>${esc(x.user)} &middot; ${ago(x.time)}</span></div><span class="tag ${x.state}">${x.state}</span></li>`).join('')

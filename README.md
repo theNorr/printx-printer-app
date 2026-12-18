@@ -40,6 +40,8 @@ Printer settings:
 | `printx-cartridge` | `black` (default), `color` | which cartridge is installed - the printer can't report it. Devices only offer colour printing when a tri-color cartridge is set |
 | `printx-margins` | `trim` (default), `keep` | crop white page margins |
 | `printx-size` | `actual` (default), `fit` | keep real size, or always use the full 180 mm |
+| `printx-mode` | `handheld` (default), `a4kit` | sweep by hand, or the printer sits in the A4 kit (black only) |
+| `printx-density` | `high` (default), `low` | A4 kit: high prints every line twice (darker, more even) |
 
 ## Build
 

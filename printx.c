@@ -522,6 +522,53 @@ px_image_to_color(const px_image_t *im, double dpi, double width_mm)
 }
 
 
+px_swaths_t *
+px_image_to_kit(const px_image_t *im, double width_mm, int step)
+{
+  int cols = width_mm > 0 ? (int)lround(width_mm / 25.4 * PX_KIT_HDPI) : PX_NCOL;
+
+  if (cols > PX_NCOL) cols = PX_NCOL;
+  if (cols < 1) cols = 1;
+  if (step < 1) step = 84;
+  int nrows = (int)lround((double)im->height * cols / im->width * PX_KIT_VDPI / PX_KIT_HDPI);
+  if (nrows < 1) nrows = 1;
+
+  px_image_t *gray = im->channels == 1 ? NULL : px_image_convert(im, 1);
+  px_image_t *sc = px_image_scale(gray ? gray : im, cols, nrows);
+  px_image_free(gray);
+  if (!sc)
+    return NULL;
+  unsigned char *ink = px_dither(sc, 0);
+  px_image_free(sc);
+  if (!ink)
+    return NULL;
+
+  int nsw = (nrows - 1) / step + 1;
+  px_swaths_t *sw = px_swaths_new(nsw, PX_MONO_SIZE, false);
+  unsigned char *rows = malloc(PX_ROWS * PX_NCOL);
+
+  for (int s = 0; s < nsw; s ++)        // swath s holds raster rows s*step .. s*step+167
+  {
+    bool flip = (s % 2 == 0);
+    memset(rows, 0, PX_ROWS * PX_NCOL);
+    for (int r = 0; r < PX_ROWS; r ++)
+    {
+      int y = s * step + r;
+      if (y >= nrows)
+        break;
+      for (int x = 0; x < cols; x ++)
+        if (ink[(size_t)y * cols + x])
+          rows[r * PX_NCOL + (flip ? PX_NCOL - 1 - x : x)] = 1;
+    }
+    sw->data[sw->count] = malloc(PX_MONO_SIZE);
+    px_encode_mono(rows, sw->data[sw->count ++]);
+  }
+  free(rows);
+  free(ink);
+  return sw;
+}
+
+
 // ======================================================================= protocol
 
 static double
@@ -759,7 +806,7 @@ px_logf(px_log_cb_t cb, void *ctx, const char *fmt, ...)
 
 
 bool
-px_print(int fd, px_swaths_t *sw, double pass_timeout, px_cancel_cb_t cancel_cb,
+px_print(int fd, px_swaths_t *sw, int extra, double pass_timeout, px_cancel_cb_t cancel_cb,
          px_log_cb_t log_cb, void *ctx)
 {
   px_conn_t c = { fd, { 0 }, 0, px_now() };
@@ -799,7 +846,8 @@ px_print(int fd, px_swaths_t *sw, double pass_timeout, px_cancel_cb_t cancel_cb,
 
     unsigned char flag = n == 0 ? 0xa1 : (n == last || cancelled) ? 0xa3 : 0xa2;
     unsigned char ext[7] = { (unsigned char)(sw->size >> 24), (unsigned char)(sw->size >> 16),
-                             (unsigned char)(sw->size >> 8), (unsigned char)sw->size, flag, mode, 0 };
+                             (unsigned char)(sw->size >> 8), (unsigned char)sw->size, flag, mode,
+                             (unsigned char)extra };
 
     px_logf(log_cb, ctx, cancelled ? "cancel: sending empty last swath" : "swath %d/%d", n + 1, sw->count);
     if (!px_cmd(fd, 0x54, ext, 7) || !px_wait(&c, 0x54, 10, false, NULL, NULL))

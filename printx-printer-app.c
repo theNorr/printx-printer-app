@@ -27,7 +27,7 @@
 #  include <sys/socket.h>
 #endif
 
-#define VERSION        "0.2.2"
+#define VERSION        "0.3.0"
 #define PX_PORT        8266
 #define PX_DPI         300
 
@@ -45,6 +45,8 @@ static pappl_pr_driver_t px_drivers[] =
 static const char *cartridge_values[] = { "black", "color" };
 static const char *margins_values[]   = { "trim", "keep" };
 static const char *size_values[]      = { "actual", "fit" };
+static const char *mode_values[]      = { "handheld", "a4kit" };
+static const char *density_values[]   = { "high", "low" };
 
 typedef struct px_job_s
 {
@@ -413,6 +415,10 @@ px_rendjob(pappl_job_t *job, pappl_pr_options_t *options, pappl_device_t *device
   char vbuf[64];
   bool color = !strcmp(px_vendor(job, options, "printx-cartridge", vbuf, sizeof(vbuf), "black"), "color");
   bool fit   = !strcmp(px_vendor(job, options, "printx-size", vbuf, sizeof(vbuf), "actual"), "fit");
+  bool kit   = !strcmp(px_vendor(job, options, "printx-mode", vbuf, sizeof(vbuf), "handheld"), "a4kit");
+  bool high  = !strcmp(px_vendor(job, options, "printx-density", vbuf, sizeof(vbuf), "high"), "high");
+  if (kit)
+    color = false;                     // the A4 kit prints mono only (colour format not captured yet)
   int dpi    = options->header.HWResolution[0] ? (int)options->header.HWResolution[0] : PX_DPI;
 
   // same channel count for all pages, then one long strip
@@ -430,7 +436,8 @@ px_rendjob(pappl_job_t *job, pappl_pr_options_t *options, pappl_device_t *device
   if (fit || width_mm > PX_MAX_MM)
     width_mm = PX_MAX_MM;
 
-  px_swaths_t *sw = color ? px_image_to_color(strip, dpi, width_mm) : px_image_to_mono(strip, dpi, width_mm);
+  px_swaths_t *sw = kit ? px_image_to_kit(strip, width_mm, high ? 84 : 168)
+                   : color ? px_image_to_color(strip, dpi, width_mm) : px_image_to_mono(strip, dpi, width_mm);
   px_image_free(strip);
   if (!sw)
   {
@@ -440,10 +447,12 @@ px_rendjob(pappl_job_t *job, pappl_pr_options_t *options, pappl_device_t *device
   }
 
   char msg[256];                       // format ourselves: PAPPL's logger is picky about %d
-  snprintf(msg, sizeof(msg), "%d page(s), %.0f mm wide, %s cartridge -> %d swaths.",
-           pj->num_pages, width_mm, color ? "color" : "black", sw->count);
+  snprintf(msg, sizeof(msg), "%d page(s), %.0f mm wide, %s, %s -> %d swaths.",
+           pj->num_pages, width_mm, color ? "color" : "black",
+           kit ? (high ? "A4 kit high density" : "A4 kit low density") : "by hand", sw->count);
   papplLogJob(job, PAPPL_LOGLEVEL_INFO, "%s", msg);
-  snprintf(msg, sizeof(msg), "Hold the Print X on the paper and sweep: %d passes", sw->count);
+  snprintf(msg, sizeof(msg), kit ? "A4 kit: printing %d strips" : "Hold the Print X on the paper and sweep: %d passes",
+           sw->count);
   papplJobSetMessage(job, "%s", msg);
 
   double pass_timeout = 300.0;
@@ -452,7 +461,7 @@ px_rendjob(pappl_job_t *job, pappl_pr_options_t *options, pappl_device_t *device
     pass_timeout = atof(pt);
 
   px_ui_progress(papplJobGetID(job), 1, sw->count);  // total corrected by the first PASS message
-  ok = px_print(d->fd, sw, pass_timeout, px_job_cancelled, px_job_log, pj);
+  ok = px_print(d->fd, sw, kit && high ? 1 : 0, pass_timeout, px_job_cancelled, px_job_log, pj);
   px_ui_progress(0, 0, 0);
   if (!ok && papplJobIsCanceled(job))
     ok = true;                         // cancelled cleanly, not an error
@@ -500,7 +509,8 @@ px_set_color_caps(pappl_pr_driver_data_t *data, bool color)
 // Driver attributes: our vendor options plus IPP Everywhere attributes that older PAPPL
 // versions don't provide.
 static void
-px_build_attrs(ipp_t **attrs, const char *cartridge, const char *margins, const char *size)
+px_build_attrs(ipp_t **attrs, const char *cartridge, const char *margins, const char *size,
+               const char *mode, const char *density)
 {
   static const char *overrides[] = { "document-number", "pages" };
   static const char *intents[] = { "auto", "perceptual" };
@@ -524,6 +534,10 @@ px_build_attrs(ipp_t **attrs, const char *cartridge, const char *margins, const 
   ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-margins-default", NULL, margins);
   ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-size-supported", 2, NULL, size_values);
   ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-size-default", NULL, size);
+  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-mode-supported", 2, NULL, mode_values);
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-mode-default", NULL, mode);
+  ippAddStrings(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-density-supported", 2, NULL, density_values);
+  ippAddString(*attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "printx-density-default", NULL, density);
 }
 
 
@@ -546,11 +560,13 @@ px_set_printer_option(pappl_printer_t *printer, const char *key, const char *val
 {
   pappl_pr_driver_data_t data;
   ipp_t *old = papplPrinterGetDriverAttributes(printer);
-  char cart[32], marg[32], size[32];
+  char cart[32], marg[32], size[32], mode[32], dens[32];
 
   snprintf(cart, sizeof(cart), "%s", px_attr_default(old, "cartridge", "black"));
   snprintf(marg, sizeof(marg), "%s", px_attr_default(old, "margins", "trim"));
   snprintf(size, sizeof(size), "%s", px_attr_default(old, "size", "actual"));
+  snprintf(mode, sizeof(mode), "%s", px_attr_default(old, "mode", "handheld"));
+  snprintf(dens, sizeof(dens), "%s", px_attr_default(old, "density", "high"));
   ippDelete(old);
 
   if (!strcmp(key, "cartridge"))
@@ -559,14 +575,19 @@ px_set_printer_option(pappl_printer_t *printer, const char *key, const char *val
     snprintf(marg, sizeof(marg), "%s", value);
   else if (!strcmp(key, "size"))
     snprintf(size, sizeof(size), "%s", value);
+  else if (!strcmp(key, "mode"))
+    snprintf(mode, sizeof(mode), "%s", value);
+  else if (!strcmp(key, "density"))
+    snprintf(dens, sizeof(dens), "%s", value);
   else
     return false;
 
   papplPrinterGetDriverData(printer, &data);
-  px_set_color_caps(&data, !strcmp(cart, "color"));
+  // colour only with a tri-color cartridge, and not in the A4 kit (mono only for now)
+  px_set_color_caps(&data, !strcmp(cart, "color") && strcmp(mode, "a4kit"));
 
   ipp_t *attrs = NULL;
-  px_build_attrs(&attrs, cart, marg, size);
+  px_build_attrs(&attrs, cart, marg, size, mode, dens);
   bool ok = papplPrinterSetDriverData(printer, &data, attrs);
   ippDelete(attrs);
 
@@ -575,6 +596,8 @@ px_set_printer_option(pappl_printer_t *printer, const char *key, const char *val
   nv = cupsAddOption("printx-cartridge", cart, nv, &vendor);
   nv = cupsAddOption("printx-margins", marg, nv, &vendor);
   nv = cupsAddOption("printx-size", size, nv, &vendor);
+  nv = cupsAddOption("printx-mode", mode, nv, &vendor);
+  nv = cupsAddOption("printx-density", dens, nv, &vendor);
   ok = papplPrinterSetDriverDefaults(printer, &data, nv, vendor) && ok;
   cupsFreeOptions(nv, vendor);
   return ok;
@@ -658,15 +681,17 @@ px_driver_cb(pappl_system_t *system, const char *driver_name, const char *device
   data->identify_default   = PAPPL_IDENTIFY_ACTIONS_DISPLAY;
 
   // vendor options, editable as printer defaults in the web interface
-  data->num_vendor = 3;
+  data->num_vendor = 5;
   data->vendor[0]  = "printx-cartridge";
   data->vendor[1]  = "printx-margins";
   data->vendor[2]  = "printx-size";
+  data->vendor[3]  = "printx-mode";
+  data->vendor[4]  = "printx-density";
 
   if (!*attrs)
     *attrs = ippNew();
   px_set_color_caps(data, false);
-  px_build_attrs(attrs, "black", "trim", "actual");
+  px_build_attrs(attrs, "black", "trim", "actual", "handheld", "high");
   return true;
 }
 
@@ -693,7 +718,7 @@ px_system_cb(int num_options, cups_option_t *options, void *data)
   const char *val;
   int port = 8631;
   pappl_loglevel_t loglevel = PAPPL_LOGLEVEL_INFO;
-  static pappl_version_t versions[1] = { { "Print X Printer App", "", VERSION, { 0, 2, 2, 0 } } };
+  static pappl_version_t versions[1] = { { "Print X Printer App", "", VERSION, { 0, 3, 0, 0 } } };
   (void)data;
 
   if ((val = cupsGetOption("server-port", num_options, options)) != NULL && atoi(val) > 0)

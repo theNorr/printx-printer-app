@@ -296,7 +296,7 @@ ui_state_cb(pappl_client_t *client, void *data)
   }
   else
   {
-    char buf[3][64], host[256], path[256], uri[1024];
+    char buf[5][64], host[256], path[256], uri[1024];
     ipp_t *attrs = papplPrinterGetDriverAttributes(printer);
 
     ui_probe(printer);
@@ -324,6 +324,10 @@ ui_state_cb(pappl_client_t *client, void *data)
     sb_json_str(&b, ui_setting(attrs, "margins", "trim", buf[1], sizeof(buf[1])));
     sb_puts(&b, ",\"size\":");
     sb_json_str(&b, ui_setting(attrs, "size", "actual", buf[2], sizeof(buf[2])));
+    sb_puts(&b, ",\"mode\":");
+    sb_json_str(&b, ui_setting(attrs, "mode", "handheld", buf[3], sizeof(buf[3])));
+    sb_puts(&b, ",\"density\":");
+    sb_json_str(&b, ui_setting(attrs, "density", "high", buf[4], sizeof(buf[4])));
     sb_puts(&b, "}");
     ippDelete(attrs);
 
@@ -399,7 +403,8 @@ ui_settings_cb(pappl_client_t *client, void *data)
   *eq = '\0';
   const char *key = body, *val = eq + 1;
   static const char *allowed[][3] = { { "cartridge", "black", "color" }, { "margins", "trim", "keep" },
-                                      { "size", "actual", "fit" } };
+                                      { "size", "actual", "fit" }, { "mode", "handheld", "a4kit" },
+                                      { "density", "high", "low" } };
   bool ok = false;
   for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i ++)
     if (!strcmp(key, allowed[i][0]) && (!strcmp(val, allowed[i][1]) || !strcmp(val, allowed[i][2])))

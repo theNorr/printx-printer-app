@@ -32,6 +32,11 @@
 #  define PX_VDPI_COLOR 305.0          // nozzle rows per inch, color
 #  define PX_MAX_MM     180.0          // widest sweep we use
 
+// A4 kit (captured from the PrinterX app): rows at the nozzle pitch (1/300"), ~218 columns
+// per inch; one paper feed = 168 rows (low density) or half a feed = 84 rows (high).
+#  define PX_KIT_HDPI   218.0
+#  define PX_KIT_VDPI   300.0
+
 // An 8-bit image, 1 (gray) or 3 (RGB) channels, white = 255.
 typedef struct px_image_s
 {
@@ -66,6 +71,7 @@ px_image_t	*px_image_stack(px_image_t **pages, int count, int gap);
 // image -> swaths. width_mm <= 0 means full width.
 px_swaths_t	*px_image_to_mono(const px_image_t *im, double dpi, double width_mm);
 px_swaths_t	*px_image_to_color(const px_image_t *im, double dpi, double width_mm);
+px_swaths_t	*px_image_to_kit(const px_image_t *im, double width_mm, int step);  // step 84 or 168
 void		px_swaths_free(px_swaths_t *sw);
 
 // protocol over a connected TCP socket
@@ -82,7 +88,8 @@ typedef struct px_conn_s
 
 int		px_connect(const char *host, int port, double timeout);
 bool		px_hello(int fd, char *name, size_t namesize, double timeout);
-bool		px_print(int fd, px_swaths_t *sw, double pass_timeout,
+bool		px_print(int fd, px_swaths_t *sw, int extra, double pass_timeout,
 		         px_cancel_cb_t cancel_cb, px_log_cb_t log_cb, void *ctx);
+                                       // extra: last header byte (A4 kit: 1 = high density)
 
 #endif // !PRINTX_H
